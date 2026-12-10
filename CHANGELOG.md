@@ -1,5 +1,26 @@
 # Changelog
 
+## 2026-12-10
+
+### Fixed
+
+- A die with zero sides crashed the service. `/validate` accepted `1d0`, but
+  `/roll` and `/distribution` answered 500 for it, and the same happened with
+  `2d0+1`, `1d0!`, `1d0kh1` and `1d0r1`. `0d0` rolled a total of 0 but its
+  distribution was a 500, and `1d0>=1` was the other way round. `dicelab roll
+  1d0` printed a `ValueError` traceback. The parser now refuses any `dN` with
+  N below 1 ("A die needs at least one side, got d0 at position 2"), so both
+  endpoints answer 422, `/validate` reports the expression as invalid and the
+  CLI exits 1 with "Invalid expression". One-sided dice (`3d1`) still work.
+
+### Added
+
+- `tests/dsl/test_parser.py`: zero-sided dice in eight forms are a
+  `ParseError`; `3d1` still parses.
+- `tests/api/test_zero_sides.py`: `/roll` and `/distribution` answer 422 and
+  `/validate` answers `valid: false` for seven zero-sided expressions.
+- `tests/test_cli.py`: `roll`, `distribution` and `validate` exit 1 on `1d0`.
+
 ## 2026-11-09
 
 ### Fixed

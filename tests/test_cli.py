@@ -23,3 +23,10 @@ def test_cli_validate_bad() -> None:
     result = runner.invoke(app, ["validate", "2d6 @"])
     assert result.exit_code == 1
     assert "invalid" in result.stdout.lower()
+
+
+def test_cli_rejects_zero_sided_die() -> None:
+    for command in ("roll", "distribution", "validate"):
+        result = runner.invoke(app, [command, "1d0"])
+        assert result.exit_code == 1, command
+        assert "at least one side" in result.stdout, command
