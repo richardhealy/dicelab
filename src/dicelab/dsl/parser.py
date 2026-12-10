@@ -102,7 +102,12 @@ class _Parser:
 
     def _dice(self, count: int) -> DiceTerm:
         self._eat(TokenType.D)
-        sides = int(self._eat(TokenType.NUMBER).value)
+        sides_tok = self._eat(TokenType.NUMBER)
+        sides = int(sides_tok.value)
+        if sides < 1:
+            raise ParseError(
+                f"A die needs at least one side, got d{sides} at position {sides_tok.pos}"
+            )
         modifiers = self._modifiers()
         _validate_modifiers(modifiers)
         return DiceTerm(count, sides, modifiers)
