@@ -60,8 +60,15 @@ _dice_node: st.SearchStrategy[Node] = st.builds(
         ),
     ),
 )
+# adv/dis applies to a single die, and unparse writes it straight after the
+# die ("1d20adv + 5"), so these terms can sit anywhere in a tree.
+_advantage_node: st.SearchStrategy[Node] = st.builds(
+    lambda sides, kind: DiceTerm(1, sides, [Advantage(kind)]),
+    st.integers(min_value=2, max_value=100),
+    st.sampled_from(["adv", "dis"]),
+)
 _tree: st.SearchStrategy[Node] = st.recursive(
-    _dice_node | st.builds(Constant, st.integers(min_value=0, max_value=99)),
+    _dice_node | _advantage_node | st.builds(Constant, st.integers(min_value=0, max_value=99)),
     lambda kids: st.one_of(
         st.builds(BinOp, st.sampled_from(["+", "-", "*"]), kids, kids),
         st.builds(UnaryOp, st.just("-"), kids),

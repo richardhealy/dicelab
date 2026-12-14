@@ -52,8 +52,9 @@ class _Parser:
 
     def parse(self) -> Node:
         node = self._expr()
-        # adv/dis are handled only as a trailing modifier; for a single-die
-        # expression this also covers the postfix form (e.g. "1d20adv").
+        # adv/dis after a space, at the end, is the trailing keyword for the
+        # whole expression ("1d20+5 adv"). Written straight after a die it is
+        # read as a term postfix by _modifiers instead ("1d20adv + 5").
         if self._cur.type is TokenType.ADV:
             self._i += 1
             node = _apply_trailing_advantage(node, "adv")
@@ -109,8 +110,13 @@ class _Parser:
                 f"A die needs at least one side, got d{sides} at position {sides_tok.pos}"
             )
         modifiers = self._modifiers()
-        _validate_modifiers(modifiers)
+        _validate_modifiers(count, sides, modifiers)
         return DiceTerm(count, sides, modifiers)
+
+    def _touches_previous(self, tok: Token) -> bool:
+        """True if tok follows the previous token with no space between them."""
+        prev = self._tokens[self._i - 1]
+        return tok.pos == prev.pos + len(prev.value)
 
     def _modifiers(self) -> list[Modifier]:
         mods: list[Modifier] = []
@@ -143,15 +149,23 @@ class _Parser:
             elif tok.type is TokenType.LE:
                 self._i += 1
                 mods.append(SuccessPool("<=", int(self._eat(TokenType.NUMBER).value)))
+            elif tok.type in (TokenType.ADV, TokenType.DIS) and self._touches_previous(tok):
+                self._i += 1
+                mods.append(Advantage("adv" if tok.type is TokenType.ADV else "dis"))
             else:
                 return mods
 
 
-def _validate_modifiers(mods: list[Modifier]) -> None:
+def _validate_modifiers(count: int, sides: int, mods: list[Modifier]) -> None:
     has_pool = any(isinstance(m, SuccessPool) for m in mods)
     has_keepdrop = any(isinstance(m, (Keep, Drop)) for m in mods)
     if has_pool and has_keepdrop:
         raise ParseError("Success pools (>=, <=) cannot be combined with keep/drop")
+    advantages = sum(isinstance(m, Advantage) for m in mods)
+    if advantages > 1:
+        raise ParseError(f"A dice term takes at most one 'adv'/'dis', got {advantages} on d{sides}")
+    if advantages and count != 1:
+        raise ParseError(f"'adv'/'dis' applies to a single die, got {count}d{sides}")
 
 
 def _count_dice_terms(node: Node) -> int:
@@ -175,7 +189,9 @@ def _apply_trailing_advantage(node: Node, kind: AdvKind) -> Node:
 def _attach_advantage(node: Node, kind: AdvKind) -> Node:
     match node:
         case DiceTerm(count, sides, modifiers):
-            return DiceTerm(count, sides, [*modifiers, Advantage(kind)])
+            with_advantage: list[Modifier] = [*modifiers, Advantage(kind)]
+            _validate_modifiers(count, sides, with_advantage)
+            return DiceTerm(count, sides, with_advantage)
         case BinOp(op, left, right):
             if _count_dice_terms(left) == 1:
                 return BinOp(op, _attach_advantage(left, kind), right)

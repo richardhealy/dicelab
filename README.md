@@ -33,6 +33,13 @@ uv run dicelab distribution 2d6
 advantage/disadvantage (`adv`/`dis`), exploding (`!`), reroll-once (`rX`), and
 success pools (`>=`/`<=`).
 
+`adv`/`dis` roll one die twice and keep the higher or lower. Written straight
+after the die it belongs to that term, so `1d20adv + 5` works and so does
+`1d20adv + 1d4`. After a space at the end of the expression it applies to the
+expression's only dice term, so `1d20+5 adv` means the same as `1d20adv + 5`
+(and is echoed back in that form), while `1d6 + 1d8 adv` is an error. Either way
+it needs a single die: `2d20 adv` is an error.
+
 Keep/drop modifiers apply left to right, each to the dice the previous one kept,
 so `4d6kh3kl1` is the lowest of the three highest dice. `kh0` keeps nothing,
 `dh0` drops nothing, and a count larger than the pool keeps or drops all of it.

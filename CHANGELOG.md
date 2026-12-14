@@ -1,5 +1,37 @@
 # Changelog
 
+## 2026-12-15
+
+### Fixed
+
+- Trailing advantage echoed as text that did not parse. `1d20+5 adv` was
+  rolled correctly, but `/roll` and `/distribution` echoed `1d20adv + 5` (and
+  `/validate` normalised to it), and sending that back answered 422
+  "Unexpected PLUS". The design spec allows `adv`/`dis` as a term postfix, but
+  the parser only read them at the very end of the expression. Now `adv` or
+  `dis` written straight after a die is part of that term, so `1d20adv + 5`
+  and `1d20adv + 1d4` parse, and every echoed expression parses back to the
+  same tree. With a space before it at the end (`1d20+5 adv`) it is still the
+  trailing keyword, so `1d6 + 1d8 adv` is still an error.
+- Advantage on more than one die was a server error. `2d20 adv`, `0d20 adv`
+  and `3d6dis + 1` passed `/validate`, then `/roll` and `/distribution`
+  answered 500 because the normaliser raised `ValueError`. The parser now
+  refuses them ("'adv'/'dis' applies to a single die, got 2d20"), so both
+  endpoints answer 422 and the CLI prints "Invalid expression". A second
+  `adv`/`dis` on the same term (`1d20adv adv`, `1d20dis + 5 adv`) is also a
+  parse error.
+
+### Added
+
+- `tests/dsl/test_parser.py`: postfix `adv`/`dis` inside longer expressions,
+  next to another dice term and next to other modifiers; advantage on more than
+  one die, or twice on one term, is a `ParseError`.
+- `tests/dsl/test_ast_roundtrip.py`: the generated-tree round-trip property
+  now includes single-die `adv`/`dis` terms anywhere in the tree.
+- `tests/api/test_advantage.py`: echoes of trailing advantage roll, distribute
+  and validate the same as the original; advantage on more than one die is a
+  422 on `/roll` and `/distribution` and invalid on `/validate`.
+
 ## 2026-12-10
 
 ### Fixed
