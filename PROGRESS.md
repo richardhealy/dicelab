@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-11-09
+Last updated: 2026-12-10
 
 ## Milestones
 
@@ -26,6 +26,10 @@ Last updated: 2026-11-09
 
 ## Recent changes
 
+- 2026-12-10: a die with zero sides (`1d0`, `0d0`, `2d0+1`, `1d0!` and so
+  on) is now a parse error. `/roll` and `/distribution` answer 422 instead
+  of 500, `/validate` reports it as invalid, and the CLI prints "Invalid
+  expression" and exits 1 instead of a traceback. See CHANGELOG.md.
 - 2026-11-09: the exact distribution of a term with no dice is a total of 0,
   as the roll engine already gave, instead of the distribution of one die
   (`0d6` reported mean 3.5). A new property test checks that every seeded
@@ -40,10 +44,6 @@ Last updated: 2026-11-09
 
 Not yet fixed:
 
-- (found 2026-10-06) `1d0` returns HTTP 500 from `/roll` and `/distribution`
-  instead of a 422. `/validate` accepts it. `0d0` is the same on
-  `/distribution` (500), though `/roll` gives a total of 0 (checked
-  2026-11-09).
 - (found 2026-11-08) Trailing advantage in a longer expression echoes as text
   that does not parse. `1d20+5 adv` is accepted and rolled correctly, but the
   echoed `expression` (and `normalized` from `/validate`) is `1d20adv + 5`,

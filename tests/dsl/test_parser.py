@@ -65,3 +65,15 @@ def test_trailing_adv_needs_unique_die() -> None:
 def test_trailing_garbage_is_error() -> None:
     with pytest.raises(ParseError):
         parse("2d6 3")
+
+
+@pytest.mark.parametrize(
+    "expr", ["1d0", "0d0", "d0", "2d0 + 1", "1d0!", "1d0kh1", "1d0>=1", "1d0r1"]
+)
+def test_zero_sided_die_is_error(expr: str) -> None:
+    with pytest.raises(ParseError, match="at least one side"):
+        parse(expr)
+
+
+def test_one_sided_die_parses() -> None:
+    assert parse("3d1") == DiceTerm(3, 1, [])
