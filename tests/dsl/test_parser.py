@@ -40,6 +40,41 @@ def test_trailing_advantage() -> None:
     assert parse("1d20+5 adv") == BinOp("+", DiceTerm(1, 20, [Advantage("adv")]), Constant(5))
 
 
+def test_postfix_advantage_inside_a_longer_expression() -> None:
+    # Written straight after the die, adv/dis belongs to that term, so the
+    # expression can go on after it. This is how unparse writes it.
+    assert parse("1d20adv + 5") == parse("1d20+5 adv")
+    assert parse("1d20dis - 1") == BinOp("-", DiceTerm(1, 20, [Advantage("dis")]), Constant(1))
+    assert parse("2 * d20adv") == BinOp("*", Constant(2), DiceTerm(1, 20, [Advantage("adv")]))
+    assert parse("(1d20adv)") == DiceTerm(1, 20, [Advantage("adv")])
+
+
+def test_postfix_advantage_with_another_dice_term() -> None:
+    assert parse("1d20adv + 1d4") == BinOp(
+        "+", DiceTerm(1, 20, [Advantage("adv")]), DiceTerm(1, 4, [])
+    )
+    assert parse("1d4 + 1d20adv") == BinOp(
+        "+", DiceTerm(1, 4, []), DiceTerm(1, 20, [Advantage("adv")])
+    )
+
+
+def test_postfix_advantage_keeps_modifier_order() -> None:
+    assert parse("1d20adv!") == DiceTerm(1, 20, [Advantage("adv"), Explode()])
+    assert parse("1d20!adv") == DiceTerm(1, 20, [Explode(), Advantage("adv")])
+
+
+@pytest.mark.parametrize("expr", ["2d20adv", "2d20 adv", "0d20 adv", "3d6dis + 1"])
+def test_advantage_needs_a_single_die(expr: str) -> None:
+    with pytest.raises(ParseError, match="single die"):
+        parse(expr)
+
+
+@pytest.mark.parametrize("expr", ["1d20adv adv", "1d20advdis", "1d20dis + 5 adv"])
+def test_advantage_at_most_once_per_term(expr: str) -> None:
+    with pytest.raises(ParseError, match="at most one"):
+        parse(expr)
+
+
 def test_unary_minus() -> None:
     assert parse("-2d6") == UnaryOp("-", DiceTerm(2, 6, []))
 

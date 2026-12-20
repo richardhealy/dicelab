@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-12-10
+Last updated: 2026-12-15
 
 ## Milestones
 
@@ -26,6 +26,10 @@ Last updated: 2026-12-10
 
 ## Recent changes
 
+- 2026-12-15: `adv`/`dis` written straight after a die is a term postfix, as
+  the design spec says, so the echoed form of trailing advantage
+  (`1d20adv + 5`) parses back. Advantage on more than one die (`2d20 adv`) is
+  now a parse error instead of a 500. See CHANGELOG.md.
 - 2026-12-10: a die with zero sides (`1d0`, `0d0`, `2d0+1`, `1d0!` and so
   on) is now a parse error. `/roll` and `/distribution` answer 422 instead
   of 500, `/validate` reports it as invalid, and the CLI prints "Invalid
@@ -44,16 +48,17 @@ Last updated: 2026-12-10
 
 Not yet fixed:
 
-- (found 2026-11-08) Trailing advantage in a longer expression echoes as text
-  that does not parse. `1d20+5 adv` is accepted and rolled correctly, but the
-  echoed `expression` (and `normalized` from `/validate`) is `1d20adv + 5`,
-  and sending that back fails with "Unexpected PLUS". `unparse` writes `adv`
-  and `dis` straight after the dice, and the parser only reads them at the end
-  of the whole expression. A bare `1d20adv` is fine.
+- (found 2026-12-15) Advantage on a success pool counts both dice.
+  `1d20>=10 adv` is accepted, but advantage becomes "two dice, keep the
+  highest" and the pool then counts successes on both dice, so `/distribution`
+  gives mean 1.1 (two dice at 0.55 each) where one die with advantage would
+  give 0.7975. The parser already refuses keep/drop with a pool; advantage
+  should probably be refused the same way, or defined for pools.
 
 ## Next
 
-- Fix the known issues above, each with a regression test.
+- Fix the known issue above, with a regression test.
+- Write the project dossier (docs/dossier/).
 - Tag a first release (M7).
 - Stretch goals from the spec: a `compare` endpoint, distribution caching,
   publishing the engine to PyPI.
