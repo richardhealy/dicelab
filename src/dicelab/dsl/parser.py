@@ -162,6 +162,10 @@ def _validate_modifiers(count: int, sides: int, mods: list[Modifier]) -> None:
     if has_pool and has_keepdrop:
         raise ParseError("Success pools (>=, <=) cannot be combined with keep/drop")
     advantages = sum(isinstance(m, Advantage) for m in mods)
+    # adv/dis is sugar for keep-highest/lowest of two dice, so the keep/drop
+    # rule applies: a pool would count both dice instead of the kept one.
+    if has_pool and advantages:
+        raise ParseError("Success pools (>=, <=) cannot be combined with 'adv'/'dis'")
     if advantages > 1:
         raise ParseError(f"A dice term takes at most one 'adv'/'dis', got {advantages} on d{sides}")
     if advantages and count != 1:

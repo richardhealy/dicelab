@@ -30,3 +30,10 @@ def test_cli_rejects_zero_sided_die() -> None:
         result = runner.invoke(app, [command, "1d0"])
         assert result.exit_code == 1, command
         assert "at least one side" in result.stdout, command
+
+
+def test_cli_rejects_advantage_on_a_success_pool() -> None:
+    for command in ("roll", "distribution", "validate"):
+        result = runner.invoke(app, [command, "1d20>=10 adv"])
+        assert result.exit_code == 1, command
+        assert "cannot be combined" in result.stdout, command

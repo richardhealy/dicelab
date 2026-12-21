@@ -40,6 +40,11 @@ expression's only dice term, so `1d20+5 adv` means the same as `1d20adv + 5`
 (and is echoed back in that form), while `1d6 + 1d8 adv` is an error. Either way
 it needs a single die: `2d20 adv` is an error.
 
+A success pool (`>=`/`<=`) counts every die in its term, so it cannot be combined
+with keep/drop or with `adv`/`dis` (which keeps one of two dice): `6d10kh3>=7` and
+`1d20>=10 adv` are errors. Pools and advantage can still sit in different terms,
+as in `1d20adv + 1d6>=4`.
+
 Keep/drop modifiers apply left to right, each to the dice the previous one kept,
 so `4d6kh3kl1` is the lowest of the three highest dice. `kh0` keeps nothing,
 `dh0` drops nothing, and a count larger than the pool keeps or drops all of it.

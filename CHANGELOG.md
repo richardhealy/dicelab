@@ -1,5 +1,31 @@
 # Changelog
 
+## 2026-12-21
+
+### Fixed
+
+- Advantage on a success pool counted both dice. `1d20>=10 adv` was accepted,
+  but `adv` becomes "roll two dice, keep the higher" and the pool then counted
+  successes on both of them, so a single d20 with advantage could score 2:
+  `/distribution` gave mean 1.1 where one die with advantage would give
+  0.7975, and `/roll` could return a total of 2. The design spec defines
+  `adv`/`dis` as sugar for `2dM kh1`/`2dM kl1` and does not allow keep/drop on a
+  pool, so the parser now refuses the combination in every form (`1d20>=10
+  adv`, `1d20>=10adv`, `1d20adv>=10`, `1d20<=5 dis`, `1d20>=10 + 2 adv`) with
+  "Success pools (>=, <=) cannot be combined with 'adv'/'dis'". `/roll` and
+  `/distribution` answer 422, `/validate` reports the expression as invalid
+  and the CLI exits 1. A pool and advantage in different terms
+  (`1d20adv + 1d6>=4`) still work.
+
+### Added
+
+- `tests/dsl/test_parser.py`: seven forms of a pool with `adv`/`dis` are a
+  `ParseError`; a pool and advantage in separate terms still parse.
+- `tests/api/test_advantage.py`: a pool with advantage is a 422 on `/roll` and
+  `/distribution` and invalid on `/validate`.
+- `tests/test_cli.py`: `roll`, `distribution` and `validate` exit 1 on
+  `1d20>=10 adv`.
+
 ## 2026-12-15
 
 ### Fixed

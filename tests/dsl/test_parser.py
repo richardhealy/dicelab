@@ -90,6 +90,30 @@ def test_pool_with_keep_is_error() -> None:
         parse("6d10kh3>=7")
 
 
+@pytest.mark.parametrize(
+    "expr",
+    [
+        "1d20>=10 adv",
+        "1d20>=10adv",
+        "1d20adv>=10",
+        "1d20<=5 dis",
+        "1d20dis<=5",
+        "1d20>=10 + 2 adv",
+        "2 * 1d20adv>=15",
+    ],
+)
+def test_pool_with_advantage_is_error(expr: str) -> None:
+    with pytest.raises(ParseError, match="cannot be combined with 'adv'/'dis'"):
+        parse(expr)
+
+
+def test_pool_and_advantage_still_parse_apart() -> None:
+    assert parse("1d20>=10") == DiceTerm(1, 20, [SuccessPool(">=", 10)])
+    assert parse("1d20adv + 1d6>=4") == BinOp(
+        "+", DiceTerm(1, 20, [Advantage("adv")]), DiceTerm(1, 6, [SuccessPool(">=", 4)])
+    )
+
+
 def test_trailing_adv_needs_unique_die() -> None:
     with pytest.raises(ParseError):
         parse("2 + 3 adv")
