@@ -1,5 +1,29 @@
 # Changelog
 
+## 2026-12-25
+
+### Fixed
+
+- Structured logging did not reach the server's own logs. `configure_logging()`
+  set a JSON format on the root logger, but uvicorn sets up its `uvicorn`,
+  `uvicorn.error` and `uvicorn.access` loggers (own handlers, no propagation)
+  before it imports the app, so a real run printed only uvicorn's plain text
+  (`INFO:     127.0.0.1:54052 - "POST /roll HTTP/1.1" 200 OK`). The format was
+  also a hand-written template, so any message with a quote or newline in it
+  (every access line has quotes) would have come out as broken JSON.
+  `configure_logging()` now takes over the three uvicorn loggers by name, and a
+  `JsonFormatter` builds each line with `json.dumps`, so every line the server
+  writes is one JSON object. Access lines also carry `client`, `method`,
+  `path`, `httpVersion` and `status` as separate fields, and a traceback stays
+  on its line in an `exc` field.
+
+### Added
+
+- `tests/api/test_logging.py`: quotes, newlines and tracebacks give one valid
+  JSON line; access lines get the request fields; the uvicorn loggers use the
+  JSON handler; and a real `uvicorn` subprocess, sent a `/roll` request,
+  writes nothing but JSON lines.
+
 ## 2026-12-21
 
 ### Fixed
