@@ -58,3 +58,21 @@ def test_validate_rejects_advantage_on_more_than_one_die(expression: str) -> Non
     body = client.post("/validate", json={"expression": expression}).json()
     assert body["valid"] is False
     assert "single die" in body["error"]
+
+
+POOL_WITH_ADVANTAGE = ["1d20>=10 adv", "1d20adv>=10", "1d20<=5 dis"]
+
+
+@pytest.mark.parametrize("expression", POOL_WITH_ADVANTAGE)
+@pytest.mark.parametrize("path", ["/roll", "/distribution"])
+def test_advantage_on_a_success_pool_is_422(path: str, expression: str) -> None:
+    resp = client.post(path, json={"expression": expression, "seed": 1})
+    assert resp.status_code == 422
+    assert "cannot be combined with 'adv'/'dis'" in resp.json()["detail"]
+
+
+@pytest.mark.parametrize("expression", POOL_WITH_ADVANTAGE)
+def test_validate_rejects_advantage_on_a_success_pool(expression: str) -> None:
+    body = client.post("/validate", json={"expression": expression}).json()
+    assert body["valid"] is False
+    assert "cannot be combined with 'adv'/'dis'" in body["error"]

@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-12-15
+Last updated: 2026-12-21
 
 ## Milestones
 
@@ -26,6 +26,12 @@ Last updated: 2026-12-15
 
 ## Recent changes
 
+- 2026-12-21: advantage or disadvantage on a success pool (`1d20>=10 adv`,
+  `1d20adv>=10`, `1d20<=5 dis`) is now a parse error, the same as keep/drop
+  with a pool. It used to count successes on both dice, so one d20 with
+  advantage could score 2 (`/distribution` mean 1.1). `/roll` and
+  `/distribution` answer 422, `/validate` reports it as invalid and the CLI
+  exits 1. See CHANGELOG.md.
 - 2026-12-15: `adv`/`dis` written straight after a die is a term postfix, as
   the design spec says, so the echoed form of trailing advantage
   (`1d20adv + 5`) parses back. Advantage on more than one die (`2d20 adv`) is
@@ -46,18 +52,13 @@ Last updated: 2026-12-15
 
 ## Known issues
 
-Not yet fixed:
-
-- (found 2026-12-15) Advantage on a success pool counts both dice.
-  `1d20>=10 adv` is accepted, but advantage becomes "two dice, keep the
-  highest" and the pool then counts successes on both dice, so `/distribution`
-  gives mean 1.1 (two dice at 0.55 each) where one die with advantage would
-  give 0.7975. The parser already refuses keep/drop with a pool; advantage
-  should probably be refused the same way, or defined for pools.
+None open. The last one (advantage on a success pool counted both dice) was
+fixed on 2026-12-21 by refusing the combination. Defining pools with advantage
+(one die rolled twice, success if the kept die meets the threshold, mean
+0.7975 for `1d20>=10 adv`) would be a separate feature.
 
 ## Next
 
-- Fix the known issue above, with a regression test.
 - Write the project dossier (docs/dossier/).
 - Tag a first release (M7).
 - Stretch goals from the spec: a `compare` endpoint, distribution caching,
