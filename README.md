@@ -75,6 +75,15 @@ uv run mypy
 uv run python scripts/render_chart.py   # regenerate docs/4d6dl1.png
 ```
 
+## Logging
+
+The server writes one JSON object per line to stderr, for its own messages and
+for uvicorn's. Access lines carry the request as fields:
+
+```json
+{"level": "INFO", "logger": "uvicorn.access", "msg": "127.0.0.1:54166 - \"POST /roll HTTP/1.1\" 200", "client": "127.0.0.1:54166", "method": "POST", "path": "/roll", "httpVersion": "1.1", "status": 200}
+```
+
 ## Docker
 
 ```bash

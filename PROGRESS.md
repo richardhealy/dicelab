@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-12-21
+Last updated: 2026-12-25
 
 ## Milestones
 
@@ -26,6 +26,13 @@ Last updated: 2026-12-21
 
 ## Recent changes
 
+- 2026-12-25: structured logging now covers the server's own output. Uvicorn
+  configures its loggers before importing the app, so the old JSON format
+  never applied to them and a real run printed plain text; the format was
+  also a template that broke on quotes. Every line is now one JSON object
+  (built with `json.dumps`), and access lines carry method, path and status
+  as fields. A test runs a real uvicorn process and parses every line. See
+  CHANGELOG.md.
 - 2026-12-21: advantage or disadvantage on a success pool (`1d20>=10 adv`,
   `1d20adv>=10`, `1d20<=5 dis`) is now a parse error, the same as keep/drop
   with a pool. It used to count successes on both dice, so one d20 with
