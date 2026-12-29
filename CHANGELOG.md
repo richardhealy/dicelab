@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-26
+
+### Added
+
+- Project dossier in `docs/dossier/`: `dossier.md`, `dicelab-dossier.pdf`
+  (9 pages, A4), a component map and a distribution-engine diagram (Mermaid
+  sources and PNGs) and `build.sh` to regenerate the PDF. The walkthrough uses
+  real output from the CLI and the API.
+
+### Changed
+
+- README: links the dossier, and the success ladder paragraph now names the
+  request field `ladder` (it said `successLadder`, which only appears in the
+  echoed `systemRules`).
+- PROGRESS.md: records that requests have no size limit as a known issue.
+
 ## 2026-12-25
 
 ### Fixed

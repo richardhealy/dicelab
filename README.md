@@ -51,7 +51,10 @@ so `4d6kh3kl1` is the lowest of the three highest dice. `kh0` keeps nothing,
 Rolls and exact distributions share this one implementation, so they always agree.
 
 Project status and known issues are in [PROGRESS.md](PROGRESS.md); changes are in
-[CHANGELOG.md](CHANGELOG.md).
+[CHANGELOG.md](CHANGELOG.md). How it works and why it is built this way, with real
+output and the known limits, is in the project dossier:
+[docs/dossier/dicelab-dossier.pdf](docs/dossier/dicelab-dossier.pdf) (source in
+[docs/dossier/dossier.md](docs/dossier/dossier.md), rebuilt with `docs/dossier/build.sh`).
 
 ## Endpoints
 
@@ -62,9 +65,11 @@ Project status and known issues are in [PROGRESS.md](PROGRESS.md); changes are i
 | POST   | `/validate`     | Parse only → AST or a structured error                    |
 | GET    | `/healthz`      | Liveness                                                  |
 
-Rolls and distributions accept an optional `successLadder` that maps a result to an
-`outcome` (e.g. botch / success / critical), so dice-pool expressions report a verdict
-rather than just a count.
+Rolls and distributions accept an optional `ladder` (a list of rungs, each a comparison,
+a threshold and an outcome name, plus a default) that maps a result to an `outcome`
+(e.g. botch / success / critical), so dice-pool expressions report a verdict rather than
+just a count. `/distribution` also returns the probability of each outcome, and both
+echo the ladder back as `systemRules.successLadder`.
 
 ## Development
 

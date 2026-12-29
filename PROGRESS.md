@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-12-25
+Last updated: 2026-12-26
 
 ## Milestones
 
@@ -26,6 +26,10 @@ Last updated: 2026-12-25
 
 ## Recent changes
 
+- 2026-12-26: added the project dossier (docs/dossier/: dossier.md, a 9-page
+  PDF, two Mermaid diagrams and build.sh), with real CLI and API output. The
+  README now links it and names the request field `ladder` correctly (it said
+  `successLadder`, which is only the name in the echoed `systemRules`).
 - 2026-12-25: structured logging now covers the server's own output. Uvicorn
   configures its loggers before importing the app, so the old JSON format
   never applied to them and a real run printed plain text; the format was
@@ -59,14 +63,20 @@ Last updated: 2026-12-25
 
 ## Known issues
 
-None open. The last one (advantage on a success pool counted both dice) was
+- No limit on request size: nothing caps the number of dice, the number of
+  sides or the expression length, and the distribution engine builds a table
+  with one entry per face (`1d2000000` took 1.3 s and 787 MB), so a huge die in
+  a `/distribution` request can tie up the process and its memory. Found while
+  writing the dossier; not yet fixed.
+
+The most recent bug (advantage on a success pool counted both dice) was
 fixed on 2026-12-21 by refusing the combination. Defining pools with advantage
 (one die rolled twice, success if the kept die meets the threshold, mean
 0.7975 for `1d20>=10 adv`) would be a separate feature.
 
 ## Next
 
-- Write the project dossier (docs/dossier/).
+- Cap dice count, sides and expression length with a clear 422 (known issue).
 - Tag a first release (M7).
 - Stretch goals from the spec: a `compare` endpoint, distribution caching,
   publishing the engine to PyPI.

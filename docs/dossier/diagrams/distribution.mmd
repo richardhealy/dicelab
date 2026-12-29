@@ -1,0 +1,20 @@
+flowchart TD
+  A["Parsed expression"] --> B["normalize(): adv/dis becomes 2dM kh1 or kl1"]
+  B --> C{"Node type"}
+  C -->|"constant"| K["point mass"]
+  C -->|"+ or −"| CONV["np.convolve of both sides<br/>(minus: reverse the right side)"]
+  C -->|"×"| PROD["every pair of outcomes multiplied"]
+  C -->|"dice term"| F["single-die PMF<br/>reroll-once folded in<br/>explode summed to 1e-12"]
+  F --> P{"modifier"}
+  P -->|"success pool"| BIN["binomial on the hit chance"]
+  P -->|"keep/drop"| CAP{"multisets ≤ 200,000?"}
+  CAP -->|"yes"| ENUM["enumerate sorted multisets<br/>weight by multinomial count"]
+  CAP -->|"no"| SAMP["100,000 seeded rolls<br/>method: sampled"]
+  P -->|"none"| SUM["convolve the die N times"]
+  BIN --> OUT["mean · variance · PMF · CDF<br/>percentiles · outcome probabilities"]
+  ENUM --> OUT
+  SUM --> OUT
+  K --> OUT
+  CONV --> OUT
+  PROD --> OUT
+  SAMP --> OUT

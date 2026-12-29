@@ -1,0 +1,28 @@
+flowchart LR
+  subgraph adapters["Adapters"]
+    direction TB
+    API["api/<br/>routes · models<br/>app · logging"]
+    CLI["cli.py<br/>Typer + Rich"]
+  end
+  subgraph dsl["dsl/"]
+    direction TB
+    LEX["lexer.py"] --> PAR["parser.py<br/>+ validation"]
+    PAR --> AST["ast.py<br/>nodes · unparse"]
+    NORM["normalize.py<br/>adv → 2dM kh1"]
+  end
+  subgraph engine["engine/"]
+    direction TB
+    ROLL["roll.py<br/>seeded evaluator"]
+    DIST["distribution.py<br/>exact PMF,<br/>sampling fallback"]
+    KD["keepdrop.py<br/>shared keep/drop"]
+    RES["result.py<br/>RollResult · ladder"]
+  end
+  adapters -- "parse()" --> PAR
+  adapters -- "roll() · distribute()" --> engine
+  ROLL --> NORM
+  DIST --> NORM
+  ROLL --> KD
+  DIST --> KD
+  ROLL --> RES
+  DIST --> RES
+  DIST -. "sampled" .-> ROLL
