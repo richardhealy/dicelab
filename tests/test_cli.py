@@ -37,3 +37,17 @@ def test_cli_rejects_advantage_on_a_success_pool() -> None:
         result = runner.invoke(app, [command, "1d20>=10 adv"])
         assert result.exit_code == 1, command
         assert "cannot be combined" in result.stdout, command
+
+
+def test_cli_rejects_an_expression_over_the_dice_limit() -> None:
+    for command in ("roll", "distribution", "validate"):
+        result = runner.invoke(app, [command, "10001d6"])
+        assert result.exit_code == 1, command
+        assert "at most 10000 dice" in result.stdout, command
+
+
+def test_cli_distribution_refuses_an_oversized_distribution() -> None:
+    result = runner.invoke(app, ["distribution", "1000d1000"])
+    assert result.exit_code == 1
+    assert "Too large" in result.stdout
+    assert runner.invoke(app, ["roll", "1000d1000", "--seed", "1"]).exit_code == 0

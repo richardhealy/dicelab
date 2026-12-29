@@ -2,6 +2,13 @@
 
 from __future__ import annotations
 
+from dicelab.constants import (
+    MAX_DICE,
+    MAX_EXPRESSION_LENGTH,
+    MAX_NESTING_DEPTH,
+    MAX_OPERATORS,
+    MAX_SIDES,
+)
 from dicelab.dsl.ast import (
     Advantage,
     AdvKind,
@@ -31,6 +38,9 @@ class _Parser:
     def __init__(self, tokens: list[Token]) -> None:
         self._tokens = tokens
         self._i = 0
+        self._depth = 0
+        self._operators = 0
+        self._dice_total = 0
 
     @property
     def _cur(self) -> Token:
@@ -65,33 +75,58 @@ class _Parser:
             raise ParseError(f"Unexpected {self._cur.type.name} at position {self._cur.pos}")
         return node
 
+    def _count_operator(self, tok: Token) -> None:
+        self._operators += 1
+        if self._operators > MAX_OPERATORS:
+            raise ParseError(
+                f"Expression has more than {MAX_OPERATORS} operators (+, -, *) "
+                f"at position {tok.pos}"
+            )
+
     def _expr(self) -> Node:
         node = self._term()
         while self._cur.type in (TokenType.PLUS, TokenType.MINUS):
-            if self._cur.type is TokenType.PLUS:
-                self._i += 1
-                node = BinOp("+", node, self._term())
-            else:
-                self._i += 1
-                node = BinOp("-", node, self._term())
+            tok = self._cur
+            self._count_operator(tok)
+            self._i += 1
+            node = BinOp("+" if tok.type is TokenType.PLUS else "-", node, self._term())
         return node
 
     def _term(self) -> Node:
         node = self._factor()
         while self._cur.type is TokenType.STAR:
+            self._count_operator(self._cur)
             self._eat(TokenType.STAR)
             node = BinOp("*", node, self._factor())
         return node
 
+    def _enter(self, tok: Token) -> None:
+        # Each level of parentheses or unary minus is a level of recursion
+        # here and in every tree walk after it, so deep nesting is refused
+        # before it can hit Python's recursion limit.
+        self._depth += 1
+        if self._depth > MAX_NESTING_DEPTH:
+            raise ParseError(
+                f"Expression nests more than {MAX_NESTING_DEPTH} levels deep "
+                f"(parentheses or unary minus) at position {tok.pos}"
+            )
+
     def _factor(self) -> Node:
-        if self._accept(TokenType.MINUS) is not None:
-            return UnaryOp("-", self._factor())
+        tok = self._accept(TokenType.MINUS)
+        if tok is not None:
+            self._enter(tok)
+            node: Node = UnaryOp("-", self._factor())
+            self._depth -= 1
+            return node
         return self._atom()
 
     def _atom(self) -> Node:
-        if self._accept(TokenType.LPAREN) is not None:
+        tok = self._accept(TokenType.LPAREN)
+        if tok is not None:
+            self._enter(tok)
             inner = self._expr()
             self._eat(TokenType.RPAREN)
+            self._depth -= 1
             return inner
         if self._cur.type is TokenType.D:
             return self._dice(count=1)
@@ -102,12 +137,22 @@ class _Parser:
         return Constant(int(num.value))
 
     def _dice(self, count: int) -> DiceTerm:
-        self._eat(TokenType.D)
+        d_tok = self._eat(TokenType.D)
+        self._dice_total += count
+        if self._dice_total > MAX_DICE:
+            raise ParseError(
+                f"An expression rolls at most {MAX_DICE} dice, "
+                f"got {self._dice_total} by position {d_tok.pos}"
+            )
         sides_tok = self._eat(TokenType.NUMBER)
         sides = int(sides_tok.value)
         if sides < 1:
             raise ParseError(
                 f"A die needs at least one side, got d{sides} at position {sides_tok.pos}"
+            )
+        if sides > MAX_SIDES:
+            raise ParseError(
+                f"A die has at most {MAX_SIDES} sides, got d{sides} at position {sides_tok.pos}"
             )
         modifiers = self._modifiers()
         _validate_modifiers(count, sides, modifiers)
@@ -207,4 +252,8 @@ def _attach_advantage(node: Node, kind: AdvKind) -> Node:
 
 
 def parse(text: str) -> Node:
+    if len(text) > MAX_EXPRESSION_LENGTH:
+        raise ParseError(
+            f"Expression is {len(text)} characters long; the limit is {MAX_EXPRESSION_LENGTH}"
+        )
     return _Parser(tokenize(text)).parse()

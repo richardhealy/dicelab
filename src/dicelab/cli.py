@@ -11,6 +11,7 @@ from rich.table import Table
 from dicelab.dsl.ast import Node, unparse
 from dicelab.dsl.lexer import LexError
 from dicelab.dsl.parser import ParseError, parse
+from dicelab.engine.distribution import DistributionTooLarge
 from dicelab.engine.distribution import distribute as engine_distribute
 from dicelab.engine.roll import roll as engine_roll
 
@@ -48,7 +49,12 @@ def distribution(
     expression: Annotated[str, typer.Argument(metavar="EXPRESSION")],
 ) -> None:
     """Show the exact distribution of an expression."""
-    result = engine_distribute(_parse_or_exit(expression))
+    node = _parse_or_exit(expression)
+    try:
+        result = engine_distribute(node)
+    except DistributionTooLarge as exc:
+        console.print(f"[red]Too large:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
     console.print(f"[bold]{result.expression}[/bold]  (method: {result.method})")
     console.print(f"mean={result.mean:.4f}  stddev={result.stddev:.4f}")
     peak = max(result.pmf.values())
