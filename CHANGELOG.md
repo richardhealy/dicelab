@@ -1,5 +1,29 @@
 # Changelog
 
+## 2026-12-30
+
+### Fixed
+
+- Requests had no size limit. Deep nesting or a long chain of operators
+  (`"(" * 400 + "1" + ")" * 400`, 900 unary minuses, `1+1+...` with 499 plus
+  signs) hit Python's recursion limit and answered 500, and some distributions
+  tied up a worker for 20 s or more (`1000d1000`, `1000d6kh3`,
+  `1d1000000 + 1d1000000`). Parsing now refuses an expression over 1,000
+  characters, nested more than 50 levels, with more than 200 operators, more
+  than 10,000 dice in total or a die over 1,000,000 sides. The distribution
+  engine refuses, before running it, any step that would cover more than
+  1,000,000 outcomes, take more than 1e10 multiply-adds in a convolution, pair
+  up more than 2,000,000 outcomes in a product, or sample with more than 100
+  dice (new `DistributionTooLarge`). The API answers 422 and the CLI exits 1,
+  with a message that names the limit. Rolls are unaffected within the parse
+  limits, so `1000d1000` still rolls.
+
+### Added
+
+- README: a Limits section. Tests: `tests/api/test_limits.py` and
+  `tests/engine/test_distribution_limits.py` (50 and 26 tests, with two
+  more in `tests/test_cli.py`; 211 to 289 in all).
+
 ## 2026-12-26
 
 ### Added

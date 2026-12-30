@@ -50,6 +50,28 @@ so `4d6kh3kl1` is the lowest of the three highest dice. `kh0` keeps nothing,
 `dh0` drops nothing, and a count larger than the pool keeps or drops all of it.
 Rolls and exact distributions share this one implementation, so they always agree.
 
+## Limits
+
+Every route and the CLI refuse an expression that is too big to handle safely,
+with a 422 (or exit code 1) and a message that names the limit:
+
+| Limit | Value |
+|---|---|
+| Expression length | 1,000 characters |
+| Nesting (parentheses or unary minus) | 50 levels |
+| Binary operators (`+ - *`) | 200 |
+| Dice rolled, across all terms | 10,000 |
+| Sides on one die | 1,000,000 |
+
+Rolling within those limits is always cheap. A distribution can cost far more, so
+`/distribution` and `dicelab distribution` also check each step before running it
+and refuse one that would cover more than 1,000,000 outcomes, take more than about
+1e10 multiply-adds in a convolution (about a second; `100d1000` is 5e9 and allowed,
+`1000d1000` is 5e11 and refused), pair up more than 2,000,000 outcomes in a product,
+or fall back to sampling with more than 100 dice. So `1000d1000` still rolls but
+has no distribution, and `1d6 * 1000000` (a range of five million) is refused too.
+The values live in `src/dicelab/constants.py`.
+
 Project status and known issues are in [PROGRESS.md](PROGRESS.md); changes are in
 [CHANGELOG.md](CHANGELOG.md). How it works and why it is built this way, with real
 output and the known limits, is in the project dossier:

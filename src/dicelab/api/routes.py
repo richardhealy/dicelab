@@ -15,7 +15,7 @@ from dicelab.constants import DEFAULT_PERCENTILES
 from dicelab.dsl.ast import Node, ast_to_dict, unparse
 from dicelab.dsl.lexer import LexError
 from dicelab.dsl.parser import ParseError, parse
-from dicelab.engine.distribution import distribute
+from dicelab.engine.distribution import DistributionTooLarge, distribute
 from dicelab.engine.result import DistributionResult, RollResult
 from dicelab.engine.roll import roll
 
@@ -53,4 +53,7 @@ def roll_endpoint(req: RollRequest) -> RollResult:
 def distribution_endpoint(req: DistributionRequest) -> DistributionResult:
     node = _parse_or_422(req.expression)
     percentiles = tuple(req.percentiles) if req.percentiles else DEFAULT_PERCENTILES
-    return distribute(node, ladder=req.ladder, percentiles=percentiles)
+    try:
+        return distribute(node, ladder=req.ladder, percentiles=percentiles)
+    except DistributionTooLarge as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc

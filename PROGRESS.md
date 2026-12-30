@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-12-26
+Last updated: 2026-12-30
 
 ## Milestones
 
@@ -43,6 +43,13 @@ Last updated: 2026-12-26
   advantage could score 2 (`/distribution` mean 1.1). `/roll` and
   `/distribution` answer 422, `/validate` reports it as invalid and the CLI
   exits 1. See CHANGELOG.md.
+- 2026-12-30: requests have limits. Parsing refuses an expression over 1,000
+  characters, nested more than 50 levels, with more than 200 operators, more
+  than 10,000 dice or a die over 1,000,000 sides, and the distribution engine
+  checks the size and cost of each step before running it. Every case answers
+  422 (exit 1 in the CLI) instead of a 500 from Python's recursion limit or a
+  worker tied up for 20 s or more (`1000d1000`, `1000d6kh3`). See the README's
+  Limits section and CHANGELOG.md.
 - 2026-12-15: `adv`/`dis` written straight after a die is a term postfix, as
   the design spec says, so the echoed form of trailing advantage
   (`1d20adv + 5`) parses back. Advantage on more than one die (`2d20 adv`) is
@@ -63,20 +70,21 @@ Last updated: 2026-12-26
 
 ## Known issues
 
-- No limit on request size: nothing caps the number of dice, the number of
-  sides or the expression length, and the distribution engine builds a table
-  with one entry per face (`1d2000000` took 1.3 s and 787 MB), so a huge die in
-  a `/distribution` request can tie up the process and its memory. Found while
-  writing the dossier; not yet fixed.
+- The limits bound the work per request, not the number of requests. The
+  slowest request still allowed is a sampled distribution near the 100-dice
+  limit (`100d6kh3` takes about 4.5 s), and a long sum of large terms can run
+  for about 1.6 s before it is refused. There is still no rate limiting.
+- `1d6 * 1000000` is refused because the distribution is stored as a dense
+  table over its whole range (five million entries for six outcomes). A sparse
+  table for products would lift that.
 
-The most recent bug (advantage on a success pool counted both dice) was
+Advantage on a success pool (which counted both dice) was
 fixed on 2026-12-21 by refusing the combination. Defining pools with advantage
 (one die rolled twice, success if the kept die meets the threshold, mean
 0.7975 for `1d20>=10 adv`) would be a separate feature.
 
 ## Next
 
-- Cap dice count, sides and expression length with a clear 422 (known issue).
 - Tag a first release (M7).
 - Stretch goals from the spec: a `compare` endpoint, distribution caching,
   publishing the engine to PyPI.

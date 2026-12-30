@@ -12,7 +12,7 @@ lang: en-GB
     <img class="avatar" src="assets/author.jpg" alt="Richard Fernandez">
     <div>
       <p class="author">Richard Fernandez</p>
-      <p class="date">26 December 2026</p>
+      <p class="date">30 December 2026</p>
     </div>
   </div>
   <p class="stack-line">Python 3.12 · FastAPI · Pydantic v2 · NumPy · Typer + Rich · uv · Hypothesis</p>
@@ -81,6 +81,7 @@ The package is split into `dsl/` (text to tree), `engine/` (tree to answers) and
 - `adv`/`dis` needs exactly one die. Written straight after a die (`1d20adv + 5`) it belongs to that term; after a space at the end (`1d20+5 adv`) it applies to the expression's only dice term, and is an error if there is more than one.
 - A success pool (`>=`, `<=`) counts every die in its term, so it cannot be combined with keep/drop or with advantage, which keep a subset.
 - Keep/drop modifiers apply left to right, each to the dice the previous one kept, and the count is clamped (`kh0` keeps nothing; a count larger than the pool keeps or drops all of it).
+- Size limits (values in `constants.py`): at most 1,000 characters, 50 levels of parentheses or unary minus, 200 binary operators, 10,000 dice across the expression and 1,000,000 sides on a die. Every later step walks the tree recursively, so the nesting and operator caps keep it well inside Python's recursion limit; without them 400 nested parentheses or a chain of 499 additions answered 500.
 
 `unparse` prints a tree back as notation, keeping exactly the parentheses the tree needs. The API echoes that form, and a round-trip property test checks that it parses back to the same tree.
 
@@ -94,7 +95,11 @@ A `Distribution` is an integer offset plus a NumPy array of probabilities, one p
 - **Success pool:** each die hits with probability *p*, so the count of hits is binomial.
 - **Keep/drop:** the engine enumerates every sorted combination of faces (multisets, not ordered rolls), weights each by the number of orderings that produce it, and applies the shared `kept_indices`. If there would be more than 200,000 combinations it raises internally and the whole expression is sampled instead: 100,000 rolls with seeds 0 to 99,999, reported as `method: "sampled"`.
 
-Addition is a convolution, subtraction a convolution with the right-hand side reversed, and multiplication combines every pair of outcomes. The final table gives the mean, variance, standard deviation, cumulative distribution, requested percentiles and, if a ladder was sent, the probability of each outcome.
+Addition is a convolution, subtraction a convolution with the right-hand side reversed, and multiplication combines every pair of outcomes.
+
+Before each of those steps the engine works out how big the result will be and how much arithmetic it needs, and raises `DistributionTooLarge` (a 422) if the step would cover more than 1,000,000 outcomes, take more than 1e10 multiply-adds in a convolution (about a second here), pair up more than 2,000,000 outcomes in a product, or sample an expression with more than 100 dice. Building a term's table one die at a time costs about *f*² × *n*²/2 multiply-adds for *n* dice of *f* faces, so `100d1000` (5e9) is computed and `1000d1000` (5e11) is refused before any work is done. An exploding die's range is worked out from the same arithmetic as its table, so `1d1000000!` is refused without building three million entries.
+
+The final table gives the mean, variance, standard deviation, cumulative distribution, requested percentiles and, if a ladder was sent, the probability of each outcome.
 
 ### Rolling
 
@@ -107,12 +112,13 @@ Addition is a convolution, subtraction a convolution with the right-hand side re
 - **Floats, not fractions.** Probabilities are float64, so an answer can read `0.20249999999999996` rather than `0.2025`. Clients that display odds should round.
 - **"Exact" has two small asterisks.** An exploding die's tail is cut off at 1e-12 of probability, yet the result still says `exact`. And the roll engine stops an explosion chain after 100 extra dice (`MAX_EXPLODE_DEPTH`), a cap the distribution does not model. Both effects are far below anything a game would notice.
 - **Sampling is honest but slower.** The fallback is clearly labelled, but 100,000 rolls take seconds: on this Mac `dicelab distribution 20d20kh1` took 2.0 s against 0.3 s for the exact `10d6kh3`.
+- **Limit the cost of a step, not the request's wall time.** The distribution checks estimate size and arithmetic before each step instead of running under a timeout, so a refused request costs milliseconds and needs no thread or process to cancel. The costs: the thresholds are tuned to one laptop, a long sum of large terms is refused only once the running total gets too big (about 1.6 s of work first), and a sampled distribution just under the 100-dice limit still takes about 4.5 s. Because the table is dense over its whole range, `1d6 * 1000000` (six outcomes spread over five million totals) is refused although its answer is small.
 - **No state, no cache.** Every request is computed from scratch. That keeps the service simple and easy to reason about; caching repeated expressions is a listed stretch goal.
 - **Structured logs.** Every log line, uvicorn's access lines included, is one JSON object, built with `json.dumps` so quotes in a request line cannot break it. Access lines carry method, path and status as fields.
 
 ## 6. In use
 
-Everything below was run on 26 December 2026 against the code in this repository.
+Everything below was run against the code in this repository on 26 December 2026, apart from the size-limit examples, which were run on 30 December 2026.
 
 A seeded roll from the command line, with no server:
 
@@ -190,35 +196,56 @@ POST /roll {"expression": "1d0"}
 422 {"detail": "A die needs at least one side, got d0 at position 2"}
 ```
 
+Requests over the size limits are refused with the limit in the message. `1000d1000` still rolls (a total of 509,286 with seed 3) but has no distribution:
+
+```
+POST /distribution {"expression": "1000d1000"}
+422 {"detail": "Distribution too costly: 1000d1000 needs about 5.0e+11
+     multiply-adds; the limit is 1.0e+10"}
+
+POST /roll {"expression": "10001d6"}
+422 {"detail": "An expression rolls at most 10000 dice, got 10001 by position 5"}
+
+POST /distribution {"expression": "1000d6kh3"}
+422 {"detail": "Distribution too costly: this expression is too large to compute
+     exactly, and sampling would roll all 1000 of its dice 100,000 times;
+     sampling is limited to 100 dice"}
+
+$ uv run dicelab distribution 1000d1000
+Too large: Distribution too costly: 1000d1000 needs about 5.0e+11 multiply-adds;
+the limit is 1.0e+10
+(exit code 1)
+```
+
 Some timings from the command line (wall clock, including Python start-up of about 0.3 s): `10d6kh3` exact in 0.31 s, `1000d6` exact in 0.55 s, `4000d6` exact in 0.88 s, and `20d20kh1` sampled in 2.03 s.
 
 ## 7. Quality
 
-The suite has **211 tests, all passing** in about 5 seconds: 88 for the HTTP API, 61 for the notation layer, 55 for the engines and 7 for the CLI and smoke checks. `ruff check`, `ruff format --check` and `mypy --strict` are clean, and GitHub Actions runs all four on every push and pull request; the latest run on `main` passed.
+The suite has **289 tests, all passing** in about 6 seconds: 138 for the HTTP API, 61 for the notation layer, 81 for the engines and 9 for the CLI and smoke checks. `ruff check`, `ruff format --check` and `mypy --strict` are clean, and GitHub Actions runs all four on every push and pull request; the latest run on `main` passed.
 
 What the tests pin down:
 
 - **Property tests with Hypothesis** in three files: generated expressions have probabilities that sum to 1; generated keep/drop terms have the same distribution as a brute-force count over every possible roll; every seeded roll total is an outcome the distribution allows; and parsing, printing and parsing again gives the same tree, including trees that need parentheses.
 - **Rolls agree with distributions.** The analytic mean of `4d6dl1` must match the mean of 50,000 seeded rolls, and edge cases of keep/drop (`kh0`, counts larger than the pool, chained modifiers) must give the same kept dice in both engines.
-- **Each fixed bug has a regression test:** keep/drop behaving differently in the two engines, lost parentheses in the echo, `0d6` reporting a mean of 3.5, zero-sided dice causing a 500, advantage written after a die failing to parse, advantage on a pool counting two dice, and the server's logs not being JSON. The logging test starts a real uvicorn process and parses every line it writes.
+- **Each fixed bug has a regression test:** keep/drop behaving differently in the two engines, lost parentheses in the echo, `0d6` reporting a mean of 3.5, zero-sided dice causing a 500, advantage written after a die failing to parse, advantage on a pool counting two dice, the server's logs not being JSON, and oversized requests causing a 500 or a stalled worker. The limit tests check each limit just over (refused, and refused within 5 s) and at its value (still served), and that the exploding-die range estimate matches the table the engine builds. The logging test starts a real uvicorn process and parses every line it writes.
 - **The API contract:** an OpenAPI test checks that `/openapi.json` and `/docs` are served, and request and response shapes are checked per route.
 
 Against the design spec's definition of done: the PMF of `4d6dl1` sums to 1 and its mean matches a simulation (with 50,000 rolls rather than the million the spec names); seeded `/roll` is deterministic and reports kept and dropped dice; `/docs` renders the typed API; ruff, mypy and pytest with Hypothesis are green in CI; and the engine runs from the CLI with no server. Milestones M0 to M6 are done. M7 (package and ship) has its Dockerfile and README chart but no tagged release.
 
 ## 8. Status and limits
 
-**Works today.** The full notation (`NdM`, keep/drop highest and lowest, `+ - *` and parentheses, advantage and disadvantage, exploding dice, reroll-once, success pools), seeded rolls, exact distributions with a labelled sampling fallback, success ladders and outcome probabilities, the HTTP API with OpenAPI docs, the CLI, JSON logging and a multi-stage Docker image.
+**Works today.** The full notation (`NdM`, keep/drop highest and lowest, `+ - *` and parentheses, advantage and disadvantage, exploding dice, reroll-once, success pools), seeded rolls, exact distributions with a labelled sampling fallback, success ladders and outcome probabilities, the HTTP API with OpenAPI docs, the CLI, size limits with a clear 422, JSON logging and a multi-stage Docker image.
 
 **Not done yet, and known limits.**
 
-- **No limit on the size of a request.** Nothing caps the number of dice, the number of sides or the length of an expression. The distribution engine builds a table with one entry per face of a die, and that cost grows with the number of sides: on this Mac the distribution of `1d2000000` took 1.3 s and peaked at 787 MB of memory, so a die with a few tens of millions of sides would exhaust it. Put the service behind something that limits request size and time, or add caps, before exposing it publicly.
-- No authentication or rate limiting.
+- The size limits bound the work in one request (at most about 4.5 s, for a sampled distribution near the 100-dice limit), not the number of requests: there is no authentication or rate limiting.
+- Products over a wide range are refused because tables are dense (`1d6 * 1000000`).
 - Exploding dice are cut off at 1e-12 of probability in distributions and after 100 extra dice in rolls (section 5).
 - Advantage on a success pool is refused rather than defined.
 - Reroll is once only, on the listed faces; there is no "reroll until" form.
 - No tagged release, no PyPI package, no `compare` endpoint and no caching (the last three are stretch goals in the spec).
 
-**Next steps.** Add limits on dice count, sides and expression length with a clear 422; tag a first release to close M7; then the stretch goals, starting with a `compare` endpoint that puts two distributions side by side (the advantage table above, as one call).
+**Next steps.** Tag a first release to close M7; then the stretch goals, starting with a `compare` endpoint that puts two distributions side by side (the advantage table above, as one call).
 
 ## 9. Stack and links
 
@@ -226,7 +253,7 @@ Against the design spec's definition of done: the PMF of `4d6dl1` sums to 1 and 
 
 **In the repository:**
 
-- `README.md`: overview, notation rules, quickstart, endpoints and the `4d6dl1` chart
+- `README.md`: overview, notation rules, quickstart, limits, endpoints and the `4d6dl1` chart
 - `PROGRESS.md`: milestone status, definition of done and known issues
 - `CHANGELOG.md`: dated changes
 - `Dockerfile`: multi-stage, uv-based image serving the API on port 8000

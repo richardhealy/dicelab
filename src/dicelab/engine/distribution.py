@@ -13,7 +13,14 @@ from typing import Literal
 import numpy as np
 import numpy.typing as npt
 
-from dicelab.constants import DEFAULT_PERCENTILES, EXPLODE_EPSILON
+from dicelab.constants import (
+    DEFAULT_PERCENTILES,
+    EXPLODE_EPSILON,
+    MAX_CONVOLUTION_WORK,
+    MAX_DISTRIBUTION_OUTCOMES,
+    MAX_PRODUCT_PAIRS,
+    MAX_SAMPLED_DICE,
+)
 from dicelab.dsl.ast import (
     BinOp,
     Constant,
@@ -120,6 +127,46 @@ class _Intractable(Exception):
     """Raised when exact enumeration would be too large; triggers sampling."""
 
 
+class DistributionTooLarge(ValueError):
+    """Raised before a distribution step whose size or cost is over the limits.
+
+    The checks run before the expensive step, so a refused request costs
+    little. The API answers 422 and the CLI exits 1.
+    """
+
+
+def _check_outcomes(what: str, outcomes: int) -> None:
+    if outcomes > MAX_DISTRIBUTION_OUTCOMES:
+        raise DistributionTooLarge(
+            f"Distribution too large: {what} would cover {outcomes:,} outcomes; "
+            f"the limit is {MAX_DISTRIBUTION_OUTCOMES:,}"
+        )
+
+
+def _check_work(what: str, work: int) -> None:
+    if work > MAX_CONVOLUTION_WORK:
+        raise DistributionTooLarge(
+            f"Distribution too costly: {what} needs about {work:.1e} multiply-adds; "
+            f"the limit is {MAX_CONVOLUTION_WORK:.1e}"
+        )
+
+
+def _explode_span(sides: int, reroll: set[int]) -> int:
+    """Highest total an exploding die reaches in _explode_pmf, without building it."""
+    # The same float arithmetic as _single_die_pmf and _explode_pmf, so the
+    # number of rounds matches theirs exactly.
+    reroll_mass = sum(1.0 / sides for face in sorted(reroll) if 1 <= face <= sides)
+    p_max = (0.0 if sides in reroll else 1.0 / sides) + reroll_mass * (1.0 / sides)
+    rounds = 0
+    carry = 1.0
+    while carry >= EXPLODE_EPSILON:
+        rounds += 1
+        carry *= p_max
+        if p_max == 0.0:
+            break
+    return rounds * sides
+
+
 def _single_die_pmf(sides: int, reroll: set[int], explode: bool) -> dict[int, float]:
     base = {face: 1.0 / sides for face in range(1, sides + 1)}
     if reroll:
@@ -157,6 +204,8 @@ def _pool_hit(face: int, pool: SuccessPool) -> bool:
 def _term_distribution(term: DiceTerm) -> Distribution:
     reroll = {m.value for m in term.modifiers if isinstance(m, Reroll)}
     explode = any(isinstance(m, Explode) for m in term.modifiers)
+    if explode and term.sides >= 2:
+        _check_outcomes(f"one die of {unparse(term)}", _explode_span(term.sides, reroll))
     face_pmf = _single_die_pmf(term.sides, reroll, explode)
 
     pool = next((m for m in term.modifiers if isinstance(m, SuccessPool)), None)
@@ -171,6 +220,11 @@ def _term_distribution(term: DiceTerm) -> Distribution:
 
     # Start from "no dice, total 0" so that 0dN is always 0, as it rolls.
     single = Distribution.from_pairs(face_pmf)
+    # Adding die i (0-based) convolves a running table of i*(f-1)+1 entries
+    # with the f entries of one die.
+    n, f = term.count, len(single.probs)
+    _check_outcomes(unparse(term), n * (f - 1) + 1)
+    _check_work(unparse(term), f * (n + (f - 1) * n * (n - 1) // 2))
     result = Distribution.constant(0)
     for _ in range(term.count):
         result = result.convolve(single)
@@ -206,11 +260,37 @@ def _dist(node: Node) -> Distribution:
         case BinOp(op, left, right):
             ld = _dist(left)
             rd = _dist(right)
-            if op == "+":
-                return ld.convolve(rd)
-            if op == "-":
-                return ld.convolve(rd.negate())
+            la, lb = len(ld.probs), len(rd.probs)
+            what = f"'{op}' of distributions with {la:,} and {lb:,} outcomes"
+            if op in ("+", "-"):
+                _check_outcomes(what, la + lb - 1)
+                _check_work(what, la * lb)
+                return ld.convolve(rd if op == "+" else rd.negate())
+            pairs = int(np.count_nonzero(ld.probs)) * int(np.count_nonzero(rd.probs))
+            if pairs > MAX_PRODUCT_PAIRS:
+                raise DistributionTooLarge(
+                    f"Distribution too costly: {what} pairs up {pairs:,} outcomes; "
+                    f"the limit is {MAX_PRODUCT_PAIRS:,}"
+                )
+            ends = [
+                a * b
+                for a in (ld.offset, ld.offset + la - 1)
+                for b in (rd.offset, rd.offset + lb - 1)
+            ]
+            _check_outcomes(what, max(ends) - min(ends) + 1)
             return ld.combine(rd, operator.mul)
+
+
+def _dice_rolled(node: Node) -> int:
+    match node:
+        case DiceTerm(count, _, _):
+            return count
+        case BinOp(_, left, right):
+            return _dice_rolled(left) + _dice_rolled(right)
+        case UnaryOp(_, operand):
+            return _dice_rolled(operand)
+        case Constant():
+            return 0
 
 
 def _sample(node: Node, samples: int, seed: int) -> Distribution:
@@ -249,6 +329,13 @@ def distribute(
         dist = _dist(normalized).normalized()
         method = "exact"
     except _Intractable:
+        dice = _dice_rolled(normalized)
+        if dice > MAX_SAMPLED_DICE:
+            raise DistributionTooLarge(
+                f"Distribution too costly: this expression is too large to compute exactly, "
+                f"and sampling would roll all {dice} of its dice {samples:,} times; "
+                f"sampling is limited to {MAX_SAMPLED_DICE} dice"
+            ) from None
         dist = _sample(normalized, samples, seed)
         method = "sampled"
     return DistributionResult(
