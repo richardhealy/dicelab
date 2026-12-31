@@ -1,5 +1,31 @@
 # Changelog
 
+## 2027-01-01
+
+### Fixed
+
+- `1d6 * 1000000` was refused by `/distribution` and `dicelab distribution`
+  (422, exit 1) as "would cover 5,000,001 outcomes", because the table was
+  dense over every integer in its range. A `Distribution` now carries a step:
+  a product is stored on the largest step that reaches all of its totals, and
+  two tables are added on their greatest common step. `1d6 * 1000000` answers
+  with six outcomes a million apart and `1d6 * 1000000 + 1d6 * 1000000` with
+  eleven. `1d6 * 1000000 + 1d6` is still refused, now as 5,000,006 outcomes
+  for `'+'`, because the plain d6 brings the step back to 1.
+
+### Changed
+
+- The `cdf` of a product whose totals share a step lists only those totals:
+  `2d6 * 2` gives 11 entries (4, 6, ..., 24) instead of 21. Responses for
+  expressions without such a product are byte for byte the same as before.
+
+### Added
+
+- Tests: `tests/engine/test_strided_products.py` (17, ten of them against a
+  brute-force count over every roll) and one in
+  `tests/engine/test_distribution.py`; the API limit case for products is now
+  `1d6 * 1000000 + 1d6`. 289 to 307 tests. The dossier is updated to match.
+
 ## 2026-12-30
 
 ### Fixed

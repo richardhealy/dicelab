@@ -12,7 +12,7 @@ lang: en-GB
     <img class="avatar" src="assets/author.jpg" alt="Richard Fernandez">
     <div>
       <p class="author">Richard Fernandez</p>
-      <p class="date">30 December 2026</p>
+      <p class="date">1 January 2027</p>
     </div>
   </div>
   <p class="stack-line">Python 3.12 · FastAPI · Pydantic v2 · NumPy · Typer + Rich · uv · Hypothesis</p>
@@ -23,7 +23,7 @@ lang: en-GB
 
 dicelab takes dice notation such as `4d6dl1`, `1d20+5 adv` or `6d10>=7` and does two things with it. It rolls the expression with a seed, so the same request always gives the same dice and reports which dice were kept and which were dropped. And it computes the expression's full probability distribution (probability of each total, cumulative probabilities, mean, variance and percentiles) by calculation rather than by simulation. A result can also be mapped to a named outcome such as "failure", "success" or "critical" through a success ladder.
 
-It is for anyone building a tabletop or game tool who needs dice rolls they can reproduce in a test and odds they can show a player. The engine is plain Python with no web framework in it; a FastAPI service (`/roll`, `/distribution`, `/validate`, `/healthz`) and a Typer command-line tool are thin layers over it. The repository is about 1,260 lines of source and 1,170 lines of tests (211 tests).
+It is for anyone building a tabletop or game tool who needs dice rolls they can reproduce in a test and odds they can show a player. The engine is plain Python with no web framework in it; a FastAPI service (`/roll`, `/distribution`, `/validate`, `/healthz`) and a Typer command-line tool are thin layers over it. The repository is about 1,480 lines of source and 1,440 lines of tests (307 tests).
 
 ## 2. The problem
 
@@ -89,15 +89,15 @@ The package is split into `dsl/` (text to tree), `engine/` (tree to answers) and
 
 ![How `distribute()` handles each kind of node.](diagrams/distribution.png){width=62%}
 
-A `Distribution` is an integer offset plus a NumPy array of probabilities, one per consecutive total. For each dice term the engine first builds the single-die table: a reroll-once modifier moves the rerolled faces' share evenly across all faces, and an exploding die adds the chain of maximum faces until the remaining probability falls below 1e-12. Then:
+A `Distribution` is an integer offset, a step and a NumPy array of probabilities, one per total on that step (`offset`, `offset + step`, and so on). Dice give a step of 1; a product can give a larger one, so `1d6 * 1000000` is a table of six entries one million apart rather than five million entries that are mostly zero. For each dice term the engine first builds the single-die table: a reroll-once modifier moves the rerolled faces' share evenly across all faces, and an exploding die adds the chain of maximum faces until the remaining probability falls below 1e-12. Then:
 
 - **No modifier:** the single-die table is convolved with itself once per die, starting from "no dice, total 0" so that `0d6` is 0, as it rolls.
 - **Success pool:** each die hits with probability *p*, so the count of hits is binomial.
 - **Keep/drop:** the engine enumerates every sorted combination of faces (multisets, not ordered rolls), weights each by the number of orderings that produce it, and applies the shared `kept_indices`. If there would be more than 200,000 combinations it raises internally and the whole expression is sampled instead: 100,000 rolls with seeds 0 to 99,999, reported as `method: "sampled"`.
 
-Addition is a convolution, subtraction a convolution with the right-hand side reversed, and multiplication combines every pair of outcomes.
+Addition is a convolution, subtraction a convolution with the right-hand side reversed, and multiplication combines every pair of outcomes and stores the result on the largest step that reaches all of them. Two tables on different steps are spread onto their greatest common step before they are added, so `1d6 * 1000000 + 1d6 * 1000000` stays on a step of one million while `1d6 * 1000000 + 1d6` falls back to a step of 1.
 
-Before each of those steps the engine works out how big the result will be and how much arithmetic it needs, and raises `DistributionTooLarge` (a 422) if the step would cover more than 1,000,000 outcomes, take more than 1e10 multiply-adds in a convolution (about a second here), pair up more than 2,000,000 outcomes in a product, or sample an expression with more than 100 dice. Building a term's table one die at a time costs about *f*² × *n*²/2 multiply-adds for *n* dice of *f* faces, so `100d1000` (5e9) is computed and `1000d1000` (5e11) is refused before any work is done. An exploding die's range is worked out from the same arithmetic as its table, so `1d1000000!` is refused without building three million entries.
+Before each of those steps the engine works out how big the result will be and how much arithmetic it needs, and raises `DistributionTooLarge` (a 422) if the table would need more than 1,000,000 entries, take more than 1e10 multiply-adds in a convolution (about a second here), pair up more than 2,000,000 outcomes in a product, or sample an expression with more than 100 dice. Building a term's table one die at a time costs about *f*² × *n*²/2 multiply-adds for *n* dice of *f* faces, so `100d1000` (5e9) is computed and `1000d1000` (5e11) is refused before any work is done. An exploding die's range is worked out from the same arithmetic as its table, so `1d1000000!` is refused without building three million entries.
 
 The final table gives the mean, variance, standard deviation, cumulative distribution, requested percentiles and, if a ladder was sent, the probability of each outcome.
 
@@ -112,13 +112,13 @@ The final table gives the mean, variance, standard deviation, cumulative distrib
 - **Floats, not fractions.** Probabilities are float64, so an answer can read `0.20249999999999996` rather than `0.2025`. Clients that display odds should round.
 - **"Exact" has two small asterisks.** An exploding die's tail is cut off at 1e-12 of probability, yet the result still says `exact`. And the roll engine stops an explosion chain after 100 extra dice (`MAX_EXPLODE_DEPTH`), a cap the distribution does not model. Both effects are far below anything a game would notice.
 - **Sampling is honest but slower.** The fallback is clearly labelled, but 100,000 rolls take seconds: on this Mac `dicelab distribution 20d20kh1` took 2.0 s against 0.3 s for the exact `10d6kh3`.
-- **Limit the cost of a step, not the request's wall time.** The distribution checks estimate size and arithmetic before each step instead of running under a timeout, so a refused request costs milliseconds and needs no thread or process to cancel. The costs: the thresholds are tuned to one laptop, a long sum of large terms is refused only once the running total gets too big (about 1.6 s of work first), and a sampled distribution just under the 100-dice limit still takes about 4.5 s. Because the table is dense over its whole range, `1d6 * 1000000` (six outcomes spread over five million totals) is refused although its answer is small.
+- **Limit the cost of a step, not the request's wall time.** The distribution checks estimate size and arithmetic before each step instead of running under a timeout, so a refused request costs milliseconds and needs no thread or process to cancel. The costs: the thresholds are tuned to one laptop, a long sum of large terms is refused only once the running total gets too big (about 1.6 s of work first), and a sampled distribution just under the 100-dice limit still takes about 4.5 s. Because a table is dense on its step, a sum that mixes steps far apart is refused although its answer is small: `1d6 * 1000000 + 1d6` has 36 outcomes but needs a step of 1 over five million totals.
 - **No state, no cache.** Every request is computed from scratch. That keeps the service simple and easy to reason about; caching repeated expressions is a listed stretch goal.
 - **Structured logs.** Every log line, uvicorn's access lines included, is one JSON object, built with `json.dumps` so quotes in a request line cannot break it. Access lines carry method, path and status as fields.
 
 ## 6. In use
 
-Everything below was run against the code in this repository on 26 December 2026, apart from the size-limit examples, which were run on 30 December 2026.
+Everything below was run against the code in this repository on 26 December 2026, apart from the size-limit examples, which were run on 30 December 2026, and the product example, run on 1 January 2027.
 
 A seeded roll from the command line, with no server:
 
@@ -217,17 +217,31 @@ the limit is 1.0e+10
 (exit code 1)
 ```
 
+A product whose outcomes share a step keeps a table of one entry per outcome, so this one answers at once (on `main` before 1 January 2027 it was refused as five million outcomes):
+
+```
+$ uv run dicelab distribution "1d6 * 1000000"
+1d6 * 1000000  (method: exact)
+mean=3500000.0000  stddev=1707825.1277
+1000000 ████████████████████████████████████████ 16.67%
+2000000 ████████████████████████████████████████ 16.67%
+3000000 ████████████████████████████████████████ 16.67%
+4000000 ████████████████████████████████████████ 16.67%
+5000000 ████████████████████████████████████████ 16.67%
+6000000 ████████████████████████████████████████ 16.67%
+```
+
 Some timings from the command line (wall clock, including Python start-up of about 0.3 s): `10d6kh3` exact in 0.31 s, `1000d6` exact in 0.55 s, `4000d6` exact in 0.88 s, and `20d20kh1` sampled in 2.03 s.
 
 ## 7. Quality
 
-The suite has **289 tests, all passing** in about 6 seconds: 138 for the HTTP API, 61 for the notation layer, 81 for the engines and 9 for the CLI and smoke checks. `ruff check`, `ruff format --check` and `mypy --strict` are clean, and GitHub Actions runs all four on every push and pull request; the latest run on `main` passed.
+The suite has **307 tests, all passing** in about 7 seconds: 138 for the HTTP API, 61 for the notation layer, 99 for the engines and 9 for the CLI and smoke checks. `ruff check`, `ruff format --check` and `mypy --strict` are clean, and GitHub Actions runs all four on every push and pull request; the latest run on `main` passed.
 
 What the tests pin down:
 
 - **Property tests with Hypothesis** in three files: generated expressions have probabilities that sum to 1; generated keep/drop terms have the same distribution as a brute-force count over every possible roll; every seeded roll total is an outcome the distribution allows; and parsing, printing and parsing again gives the same tree, including trees that need parentheses.
 - **Rolls agree with distributions.** The analytic mean of `4d6dl1` must match the mean of 50,000 seeded rolls, and edge cases of keep/drop (`kh0`, counts larger than the pool, chained modifiers) must give the same kept dice in both engines.
-- **Each fixed bug has a regression test:** keep/drop behaving differently in the two engines, lost parentheses in the echo, `0d6` reporting a mean of 3.5, zero-sided dice causing a 500, advantage written after a die failing to parse, advantage on a pool counting two dice, the server's logs not being JSON, and oversized requests causing a 500 or a stalled worker. The limit tests check each limit just over (refused, and refused within 5 s) and at its value (still served), and that the exploding-die range estimate matches the table the engine builds. The logging test starts a real uvicorn process and parses every line it writes.
+- **Each fixed bug has a regression test:** keep/drop behaving differently in the two engines, lost parentheses in the echo, `0d6` reporting a mean of 3.5, zero-sided dice causing a 500, advantage written after a die failing to parse, advantage on a pool counting two dice, the server's logs not being JSON, oversized requests causing a 500 or a stalled worker, and `1d6 * 1000000` being refused. Products on a step are also checked against a brute-force count over every roll for ten small expressions that mix steps, differences, negation and success pools. The limit tests check each limit just over (refused, and refused within 5 s) and at its value (still served), and that the exploding-die range estimate matches the table the engine builds. The logging test starts a real uvicorn process and parses every line it writes.
 - **The API contract:** an OpenAPI test checks that `/openapi.json` and `/docs` are served, and request and response shapes are checked per route.
 
 Against the design spec's definition of done: the PMF of `4d6dl1` sums to 1 and its mean matches a simulation (with 50,000 rolls rather than the million the spec names); seeded `/roll` is deterministic and reports kept and dropped dice; `/docs` renders the typed API; ruff, mypy and pytest with Hypothesis are green in CI; and the engine runs from the CLI with no server. Milestones M0 to M6 are done. M7 (package and ship) has its Dockerfile and README chart but no tagged release.
@@ -239,7 +253,7 @@ Against the design spec's definition of done: the PMF of `4d6dl1` sums to 1 and 
 **Not done yet, and known limits.**
 
 - The size limits bound the work in one request (at most about 4.5 s, for a sampled distribution near the 100-dice limit), not the number of requests: there is no authentication or rate limiting.
-- Products over a wide range are refused because tables are dense (`1d6 * 1000000`).
+- A sum that mixes steps far apart is refused because each table is dense on its step (`1d6 * 1000000 + 1d6`). A fully sparse table would lift that.
 - Exploding dice are cut off at 1e-12 of probability in distributions and after 100 extra dice in rolls (section 5).
 - Advantage on a success pool is refused rather than defined.
 - Reroll is once only, on the listed faces; there is no "reroll until" form.

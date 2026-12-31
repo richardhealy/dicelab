@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-12-30
+Last updated: 2027-01-01
 
 ## Milestones
 
@@ -26,6 +26,13 @@ Last updated: 2026-12-30
 
 ## Recent changes
 
+- 2027-01-01: a distribution table now has a step as well as an offset, so a
+  product whose totals share a step stores one entry per total.
+  `1d6 * 1000000` (refused since 2026-12-30 as five million outcomes) answers
+  with six, and `1d6 * 1000000 + 1d6 * 1000000` with eleven. The `cdf` of such
+  a product lists only the totals on its step (`2d6 * 2` gives 4, 6, ..., 24
+  instead of every number from 4 to 24); every other response is unchanged
+  (20 expressions compared byte for byte against main). See CHANGELOG.md.
 - 2026-12-26: added the project dossier (docs/dossier/: dossier.md, a 9-page
   PDF, two Mermaid diagrams and build.sh), with real CLI and API output. The
   README now links it and names the request field `ladder` correctly (it said
@@ -74,9 +81,10 @@ Last updated: 2026-12-30
   slowest request still allowed is a sampled distribution near the 100-dice
   limit (`100d6kh3` takes about 4.5 s), and a long sum of large terms can run
   for about 1.6 s before it is refused. There is still no rate limiting.
-- `1d6 * 1000000` is refused because the distribution is stored as a dense
-  table over its whole range (five million entries for six outcomes). A sparse
-  table for products would lift that.
+- A sum that mixes steps far apart is still refused: `1d6 * 1000000 + 1d6`
+  has 36 outcomes, but on a step of 1 its table spans five million totals.
+  A fully sparse table would lift that. (`1d6 * 1000000` on its own was fixed
+  on 2027-01-01.)
 
 Advantage on a success pool (which counted both dice) was
 fixed on 2026-12-21 by refusing the combination. Defining pools with advantage

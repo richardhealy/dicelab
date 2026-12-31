@@ -65,11 +65,14 @@ with a 422 (or exit code 1) and a message that names the limit:
 
 Rolling within those limits is always cheap. A distribution can cost far more, so
 `/distribution` and `dicelab distribution` also check each step before running it
-and refuse one that would cover more than 1,000,000 outcomes, take more than about
+and refuse one that would need a table of more than 1,000,000 outcomes, take more than about
 1e10 multiply-adds in a convolution (about a second; `100d1000` is 5e9 and allowed,
 `1000d1000` is 5e11 and refused), pair up more than 2,000,000 outcomes in a product,
 or fall back to sampling with more than 100 dice. So `1000d1000` still rolls but
-has no distribution, and `1d6 * 1000000` (a range of five million) is refused too.
+has no distribution. A table has one entry per possible total on its step, so
+`1d6 * 1000000` is six entries a million apart and is answered, while
+`1d6 * 1000000 + 1d6` needs every whole number over five million and is refused.
+The `cdf` lists the totals on that step, so for `2d6 * 2` it has 4, 6, ..., 24.
 The values live in `src/dicelab/constants.py`.
 
 Project status and known issues are in [PROGRESS.md](PROGRESS.md); changes are in
