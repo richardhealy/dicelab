@@ -36,9 +36,14 @@ def test_percentile_and_cdf() -> None:
 
 
 def test_from_pairs_fills_gaps() -> None:
+    d = Distribution.from_pairs({1: 0.25, 3: 0.5, 4: 0.25})
+    assert list(d.outcomes()) == [1, 2, 3, 4]
+    assert dict(d.items()) == {1: 0.25, 3: 0.5, 4: 0.25}
+
+
+def test_from_pairs_on_a_common_step_has_no_gaps() -> None:
     d = Distribution.from_pairs({1: 0.5, 3: 0.5})
-    assert list(d.outcomes()) == [1, 2, 3]
-    assert dict(d.items()) == {1: 0.5, 3: 0.5}
+    assert list(d.outcomes()) == [1, 3]
 
 
 def test_distribute_d6_uniform() -> None:

@@ -47,7 +47,7 @@ OVER_DISTRIBUTION_LIMITS = {
     "convolution work": "1000d1000",
     "sum of big dice": "1d1000000 + 1d1000000",
     "exploding big die": "1d1000000!",
-    "product range": "1d6 * 1000000",
+    "product range": "1d6 * 1000000 + 1d6",
     "product pairs": "1d100 * 1d100 * 1d100 * 1d100",
     "sampled dice": "1000d6kh3",
 }

@@ -15,7 +15,9 @@ MAX_OPERATORS: int = 200
 # the size of a roll response).
 MAX_DICE: int = 10_000
 MAX_SIDES: int = 1_000_000
-# Largest outcome range a distribution may cover (1d1000000 is exactly this).
+# Most entries a distribution table may hold (1d1000000 is exactly this). A
+# table has one entry per possible total on its step, so 1d6 * 1000000 needs
+# six while 1d6 * 1000000 + 1d6 needs one per integer, over five million.
 MAX_DISTRIBUTION_OUTCOMES: int = 1_000_000
 # Multiply-adds one convolution may take; 1e10 is about a second on a laptop.
 MAX_CONVOLUTION_WORK: int = 10_000_000_000

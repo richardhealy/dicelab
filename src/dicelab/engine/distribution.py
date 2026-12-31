@@ -7,7 +7,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from itertools import combinations_with_replacement
-from math import comb, factorial, prod
+from math import comb, factorial, gcd, prod
 from typing import Literal
 
 import numpy as np
@@ -48,8 +48,16 @@ _KEEPDROP_COMBO_CAP = 200_000
 
 @dataclass(frozen=True)
 class Distribution:
+    """A probability table over ``offset, offset + step, offset + 2 * step, ...``.
+
+    Dice give a step of 1. A product can give a larger one (``1d6 * 1000000``
+    has outcomes one million apart), and keeping that step keeps the table at
+    one entry per possible total instead of one per integer in its range.
+    """
+
     offset: int
     probs: npt.NDArray[np.float64]
+    step: int = 1
 
     @classmethod
     def constant(cls, value: int) -> Distribution:
@@ -61,24 +69,61 @@ class Distribution:
             raise ValueError("dice must have >= 1 side")
         return cls(1, np.full(sides, 1.0 / sides, dtype=np.float64))
 
+    @staticmethod
+    def common_step(outcomes: dict[int, float]) -> int:
+        """The largest step that reaches every given outcome from the lowest."""
+        lo = min(outcomes)
+        step = 0
+        for outcome in outcomes:
+            step = gcd(step, outcome - lo)
+        return step or 1
+
+    @staticmethod
+    def table_size(outcomes: dict[int, float]) -> int:
+        """Entries from_pairs would allocate for these outcomes."""
+        return (max(outcomes) - min(outcomes)) // Distribution.common_step(outcomes) + 1
+
     @classmethod
     def from_pairs(cls, pairs: dict[int, float]) -> Distribution:
         if not pairs:
             raise ValueError("empty distribution")
-        lo, hi = min(pairs), max(pairs)
-        probs = np.zeros(hi - lo + 1, dtype=np.float64)
+        lo, step = min(pairs), cls.common_step(pairs)
+        probs = np.zeros(cls.table_size(pairs), dtype=np.float64)
         for outcome, prob in pairs.items():
-            probs[outcome - lo] += prob
-        return cls(lo, probs).normalized()
+            probs[(outcome - lo) // step] += prob
+        return cls(lo, probs, step).normalized()
 
     def normalized(self) -> Distribution:
         total = float(self.probs.sum())
         if total <= 0:
             raise ValueError("distribution has no probability mass")
-        return Distribution(self.offset, self.probs / total)
+        return Distribution(self.offset, self.probs / total, self.step)
 
     def outcomes(self) -> range:
-        return range(self.offset, self.offset + len(self.probs))
+        return range(self.offset, self.offset + len(self.probs) * self.step, self.step)
+
+    @property
+    def lattice_step(self) -> int:
+        """The step that matters when combining tables: 0 for a single outcome."""
+        return self.step if len(self.probs) > 1 else 0
+
+    def length_on_step(self, step: int) -> int:
+        """Entries this table needs on a finer step (which must divide this one)."""
+        if len(self.probs) == 1:
+            return 1
+        return (len(self.probs) - 1) * (self.step // step) + 1
+
+    def on_step(self, step: int) -> npt.NDArray[np.float64]:
+        """This table spread onto a finer step, with zeros between its entries."""
+        if len(self.probs) == 1 or step == self.step:
+            return self.probs
+        probs = np.zeros(self.length_on_step(step), dtype=np.float64)
+        probs[:: self.step // step] = self.probs
+        return probs
+
+    def sum_step(self, other: Distribution) -> int:
+        """The step of the sum of this table and another."""
+        return gcd(self.lattice_step, other.lattice_step) or 1
 
     def items(self) -> Iterator[tuple[int, float]]:
         for outcome, prob in zip(self.outcomes(), self.probs, strict=True):
@@ -105,22 +150,28 @@ class Distribution:
         cumulative = np.cumsum(self.probs)
         idx = int(np.searchsorted(cumulative, target, side="left"))
         idx = min(idx, len(self.probs) - 1)
-        return self.offset + idx
+        return self.offset + idx * self.step
 
     def convolve(self, other: Distribution) -> Distribution:
-        probs = np.convolve(self.probs, other.probs)
-        return Distribution(self.offset + other.offset, probs)
+        step = self.sum_step(other)
+        probs = np.convolve(self.on_step(step), other.on_step(step))
+        return Distribution(self.offset + other.offset, probs, step)
 
     def negate(self) -> Distribution:
-        return Distribution(-(self.offset + len(self.probs) - 1), self.probs[::-1].copy())
+        highest = self.offset + (len(self.probs) - 1) * self.step
+        return Distribution(-highest, self.probs[::-1].copy(), self.step)
 
-    def combine(self, other: Distribution, op: Callable[[int, int], int]) -> Distribution:
+    def pair_up(self, other: Distribution, op: Callable[[int, int], int]) -> dict[int, float]:
+        """Every outcome of ``op`` on one outcome of each table, with its probability."""
         pairs: dict[int, float] = {}
         for oa, pa in self.items():
             for ob, pb in other.items():
                 key = op(oa, ob)
                 pairs[key] = pairs.get(key, 0.0) + pa * pb
-        return Distribution.from_pairs(pairs)
+        return pairs
+
+    def combine(self, other: Distribution, op: Callable[[int, int], int]) -> Distribution:
+        return Distribution.from_pairs(self.pair_up(other, op))
 
 
 class _Intractable(Exception):
@@ -260,9 +311,13 @@ def _dist(node: Node) -> Distribution:
         case BinOp(op, left, right):
             ld = _dist(left)
             rd = _dist(right)
-            la, lb = len(ld.probs), len(rd.probs)
-            what = f"'{op}' of distributions with {la:,} and {lb:,} outcomes"
+            sizes = f"{len(ld.probs):,} and {len(rd.probs):,}"
+            what = f"'{op}' of distributions with {sizes} outcomes"
             if op in ("+", "-"):
+                # Tables on different steps are spread onto their common step
+                # first, so the sizes that count are the spread ones.
+                step = ld.sum_step(rd)
+                la, lb = ld.length_on_step(step), rd.length_on_step(step)
                 _check_outcomes(what, la + lb - 1)
                 _check_work(what, la * lb)
                 return ld.convolve(rd if op == "+" else rd.negate())
@@ -272,13 +327,9 @@ def _dist(node: Node) -> Distribution:
                     f"Distribution too costly: {what} pairs up {pairs:,} outcomes; "
                     f"the limit is {MAX_PRODUCT_PAIRS:,}"
                 )
-            ends = [
-                a * b
-                for a in (ld.offset, ld.offset + la - 1)
-                for b in (rd.offset, rd.offset + lb - 1)
-            ]
-            _check_outcomes(what, max(ends) - min(ends) + 1)
-            return ld.combine(rd, operator.mul)
+            products = ld.pair_up(rd, operator.mul)
+            _check_outcomes(what, Distribution.table_size(products))
+            return Distribution.from_pairs(products)
 
 
 def _dice_rolled(node: Node) -> int:
